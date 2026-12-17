@@ -3,7 +3,7 @@
 #   ./uninstall.sh                  stop the server this install started; remove its commands, builds and dsh install
 #                                   (keeps config.env, dsh-home with your sessions, logs and the model files)
 #   ./uninstall.sh --purge          also delete $LOCAL_DSH_HOME itself (config, sessions, logs)
-#   ./uninstall.sh --purge-models   also delete this model's catalog files, only if the model directory is
+#   ./uninstall.sh --purge-models   also delete the catalog files of every installed model whose directory is
 #                                   inside $LOCAL_DSH_HOME (a directory elsewhere may be shared; delete it yourself)
 # Only resources this installation owns are touched: command wrappers carrying its marker line, files under
 # $LOCAL_DSH_HOME, and the server recorded in its own run/server.owner.
@@ -28,15 +28,17 @@ fi
 rm -rf "${LOCAL_DSH_HOME:?}/llama.cpp" "${LOCAL_DSH_HOME:?}"/llama.cpp-build-* "${LOCAL_DSH_HOME:?}"/node-dsh-*
 say "removed the llama.cpp build and the isolated dsh install"
 
-if [ "$MODELS" = 1 ]; then
-  d=$(readlink -f "$MODEL_DIR")
-  case $d/ in
-    "$(readlink -f "$LOCAL_DSH_HOME")"/*)
-      while IFS=$'\t' read -r path _ _; do rm -f "$d/$path" "$d/$path.part"; done < <(catalog "$MODEL_ID" file)
-      while IFS=$'\t' read -r link _; do [ -L "$d/$link" ] && rm -f "$d/$link"; done < <(catalog "$MODEL_ID" link)
-      say "removed the $MODEL_ID files from $d" ;;
-    *) warn "not deleting $d: it is outside $LOCAL_DSH_HOME and may be shared. Remove it yourself if unused." ;;
-  esac
+if [ "$MODELS" = 1 ]; then   # the configured model and every other installed one (state/models.tsv)
+  while IFS=$'\t' read -r id dir; do
+    d=$(readlink -f "$dir")
+    case $d/ in
+      "$(readlink -f "$LOCAL_DSH_HOME")"/*)
+        while IFS=$'\t' read -r path _ _; do rm -f "$d/$path" "$d/$path.part"; done < <(catalog "$id" file)
+        while IFS=$'\t' read -r link _; do [ -L "$d/$link" ] && rm -f "$d/$link"; done < <(catalog "$id" link)
+        say "removed the $id files from $d" ;;
+      *) warn "not deleting $d ($id): it is outside $LOCAL_DSH_HOME and may be shared. Remove it yourself if unused." ;;
+    esac
+  done < <({ printf '%s\t%s\n' "$MODEL_ID" "$MODEL_DIR"; cat "$MODELS_TSV" 2>/dev/null; } | awk -F'\t' '!seen[$1]++')
 fi
 if [ "$PURGE" = 1 ]; then rm -rf "${LOCAL_DSH_HOME:?}" && say "removed $LOCAL_DSH_HOME"
 else say "kept $CONFIG, $DSH_HOME (sessions) and logs; --purge removes them"; fi

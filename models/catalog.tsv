@@ -2,7 +2,20 @@
 # model <id> <status> <hf_repo> <revision> <first_shard> <min_vram_gb> <min_ram_gb> <disk_gb> <description...>
 # file  <id> <path in repo> <bytes> <sha256>
 # link  <id> <link path> <target path relative to the link's directory>
+# template <id> <file listed above>: the model's chat template, which llama.cpp cannot parse as shipped; fetch-model.sh
+#       writes a compatible copy (lib/llamacpp_template.py) and the server loads it with --chat-template-file.
+# The installer recommends the first verified model that fits the selected GPUs.
 # status: verified = GPU-tested by this project; unverified = listed, not tested here.
+model	v41-1214-iq2xxs	verified	AtomicChat/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF	b2a70d8f89091a067b597504f0c937904c83813a	IQ2_XXS/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00007.gguf	145	128	255	DeepSeek V4.1 Flash 1214, AtomicChat GSQ-RCO IQ2_XXS (full expert pool), 136 GB on GPU + 111 GB Engram (shard 3) mmapped in RAM
+file	v41-1214-iq2xxs	IQ2_XXS/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00007.gguf	5779232	6dc8ea53ac8d2a3db43aee954b80b13f6e43c3cc2ed6f33d0bdf8fad1c7f8fff
+file	v41-1214-iq2xxs	IQ2_XXS/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00002-of-00007.gguf	455086304	88b0e2a33ccf45dc836aeeba101f00b66af255c675dcece7e72c59fad96d0c84
+file	v41-1214-iq2xxs	IQ2_XXS/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00003-of-00007.gguf	110595290592	b3540b5769fe93263ecaad4d231cfc66cc68bc777b9f333193ba228578530b93
+file	v41-1214-iq2xxs	IQ2_XXS/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00004-of-00007.gguf	37857465952	fe767d9528510fe33c1b41b0580cfbb66cfdbb8c1cae5c203542ca7bcc02fc09
+file	v41-1214-iq2xxs	IQ2_XXS/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00005-of-00007.gguf	37282531776	fedaafc99b59a9366ea97a25bc9bc00e5c8e117fa1f6ce939f4921e0781f9417
+file	v41-1214-iq2xxs	IQ2_XXS/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00006-of-00007.gguf	36755743168	94fe94bf30a2060355cec24645aa635e69752cea93a301b1b2160b635233a0e3
+file	v41-1214-iq2xxs	IQ2_XXS/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00007-of-00007.gguf	26039645760	5b00bbff550918c9e641b0260678b601293c1c344ab7e3bb3cc1fe261d45f50e
+file	v41-1214-iq2xxs	chat_template.jinja	17077	fdcec095c496ddd4f7bf5272d906814a2f59c781a9a5075feefa6eae337b9910
+template	v41-1214-iq2xxs	chat_template.jinja
 model	coder-iq2xxs	verified	ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-GGUF	54229d38d588a66d1c6cff08af7b281b9326c656	IQ2_XXS/DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-IQ2_XXS-00001-of-00006.gguf	80	128	190	DeepSeek V4.1 Flash Coder, ISTA GSQ-RCO IQ2_XXS (expert-pruned), 72 GB on GPU + 111 GB Engram mmapped in RAM
 file	coder-iq2xxs	IQ2_XXS/DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-IQ2_XXS-00001-of-00006.gguf	5780704	108e63d27240da2d99846250727a7b282e05a7fdf2448435e81904b9a98d8a4a
 file	coder-iq2xxs	IQ2_XXS/DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-IQ2_XXS-00002-of-00006.gguf	19776064960	75079999eb3a492ad695f3466fd6a068a1cf1920980eac1c7f51406363fadf7a

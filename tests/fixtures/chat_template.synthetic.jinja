@@ -1,0 +1,28 @@
+{#- Synthetic test template written for local-dsh. Only the two snippets lib/llamacpp_template.py rewrites follow the
+    upstream DeepSeek-V4.1-Flash-1214 text exactly; everything else is minimal glue so the file renders. -#}
+{%- macro qualified_name(name, ns) -%}{{- name if ns is none else ns.name ~ "::" ~ name -}}{%- endmacro -%}
+{%- if reasoning_effort is not defined or reasoning_effort is none -%}{%- set reasoning_effort = 75 -%}{%- endif -%}
+{%- if reasoning_effort is string and reasoning_effort in ["low", "high"] -%}
+    {%- set budget = 0 -%}
+{%- elif reasoning_effort is integer and 1 <= reasoning_effort <= 100 -%}
+    {%- set budget = reasoning_effort -%}
+{%- else -%}
+    {%- set budget = -1 -%}
+{%- endif -%}
+{%- macro render_tools(tool_list) -%}
+    {%- set ts = namespace(schemas=[]) -%}
+    {%- for tool in tool_list -%}
+        {%- set fn = tool.function if tool.function is defined else tool -%}
+        {%- set ns = tool.namespace if tool.namespace is defined and tool.namespace is not none else fn.get("namespace") -%}
+        {%- set schema = namespace(d={}) -%}
+        {%- for k, v in fn.items() if k != "namespace" -%}{%- set schema.d = dict(schema.d, **{k: v}) -%}{%- endfor -%}
+        {%- set schema.d = dict(schema.d, name=qualified_name(fn.name, ns)) -%}
+        {%- if ns is mapping and ns.description -%}
+            {%- set schema.d = dict(schema.d, description=ns.description ~ "\n" ~ (fn.description or "")) -%}
+        {%- endif -%}
+        {%- set ts.schemas = ts.schemas + [schema.d | tojson] -%}
+    {%- endfor -%}
+    {{- ts.schemas | join("\n") -}}
+{%- endmacro -%}
+budget={{ budget }}
+{{ render_tools(tools or []) }}
