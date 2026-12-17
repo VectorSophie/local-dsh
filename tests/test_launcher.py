@@ -92,8 +92,8 @@ def clean(tag):
     check(f"{tag}: no server left, no owner record", ok and not owner, f"servers={mock_servers()} owner={owner}")
 
 
-def external_server(ctx="65536"):
-    p = subprocess.Popen([os.path.join(MOCK, "llama-server"), "-m", "x", "--port", PORT, "--ctx-size", ctx, "--alias", "local-dsh-mock"],
+def external_server(ctx="65536", model=os.path.join(MOCK, "llama-server")):
+    p = subprocess.Popen([os.path.join(MOCK, "llama-server"), "-m", model, "--port", PORT, "--ctx-size", ctx, "--alias", "local-dsh-mock"],
                          env=dict(ENV, MOCK_LOAD_DELAY="0"), stdout=subprocess.DEVNULL)
     assert wait_for(healthy, 10)
     return p
@@ -137,6 +137,14 @@ def direct_tests():
     check("wrong context on the port: refused, server untouched", rc != 0 and healthy() and srv.poll() is None, out[-300:])
     srv.terminate(); srv.wait()
     clean("wrong-ctx")
+    srv = external_server(model="/models/another-model.gguf")
+    rc, out = finish(run("dsh-run", args=["t"]))
+    check("same alias and context but another model file: refused, server untouched",
+          rc != 0 and "another-model.gguf" in out and healthy() and srv.poll() is None, out[-300:])
+    srv.terminate(); srv.wait()
+    clean("wrong-model")
+
+    model_switch_tests()
 
     # interruptions and failures
     p = run("dsh-run", extra={"MOCK_LOAD_DELAY": "60"}, args=["t"])
@@ -207,6 +215,49 @@ def direct_tests():
     write_config("direct")
     rc, out = finish(run("dsh-status"))
     check("dsh-status runs", rc == 0 and "server:   not running" in out, out)
+
+
+def model_switch_tests():
+    """LOCAL_DSH_MODEL selects another installed model for one run; a catalog `template` row adds --chat-template-file."""
+    mid = "v41-1214-iq2xxs"  # a real catalog entry with a template row; its files here are empty stand-ins
+    mdir = os.path.join(TMP, "models 1214")
+    first = os.path.join(mdir, "IQ2_XXS", "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00007.gguf")
+    tpl = os.path.join(HOME_DIR, "state", "templates", mid + ".jinja")
+    os.makedirs(os.path.dirname(first)); open(first, "w").close()
+    os.makedirs(os.path.dirname(tpl)); open(tpl, "w").close()
+    with open(os.path.join(HOME_DIR, "state", "models.tsv"), "w") as f:
+        f.write(f"{mid}\t{mdir}\n")
+    log = os.path.join(HOME_DIR, "logs", "server-latest.log")
+    rc, out = finish(run("dsh-run", extra={"LOCAL_DSH_MODEL": mid}, args=["t"]))
+    args = open(log).read() if os.path.exists(log) else ""
+    check("LOCAL_DSH_MODEL: the selected model's first shard and generated chat template are served",
+          rc == 0 and f"-m {first} " in args and f"--chat-template-file {tpl} " in args and f"model {mid}" in out, (out[-300:], args[:300]))
+    clean("model switch")
+    rc, out = finish(run("dsh-run", args=["t"]))
+    args = open(log).read()
+    check("default model again without LOCAL_DSH_MODEL: config model, no template file",
+          rc == 0 and f"-m {os.path.join(MOCK, 'llama-server')} " in args and "--chat-template-file" not in args, (out[-300:], args[:300]))
+    clean("default model")
+    # a running server of the default model is never reused for (or replaced by) another model
+    n0 = len(records())
+    a = run("dsh-tui", extra={"MOCK_SLEEP": "8"})
+    wait_for(lambda: len(records()) > n0, 30)
+    rc, out = finish(run("dsh-run", extra={"LOCAL_DSH_MODEL": mid}, args=["t"]))
+    check("another model while the default one is served: refused with dsh-stop hint, server kept",
+          rc != 0 and "dsh-stop first" in out and healthy(), out[-300:])
+    finish(a)
+    clean("switch while running")
+    for model, msg in (("no-such-model", "unknown model"), ("coder-iq2xxs", "not installed here")):
+        rc, out = finish(run("dsh-run", extra={"LOCAL_DSH_MODEL": model}, args=["t"]))
+        check(f"LOCAL_DSH_MODEL={model}: clear error, nothing started", rc != 0 and msg in out and not mock_servers(), out[-300:])
+    os.remove(tpl)
+    rc, out = finish(run("dsh-run", extra={"LOCAL_DSH_MODEL": mid}, args=["t"]))
+    check("generated chat template missing: refused before starting, with the regenerate command",
+          rc != 0 and "chat template not found" in out and "fetch-model.sh" in out and not mock_servers(), out[-300:])
+    rc, out = finish(run("dsh-status"))
+    check("dsh-status lists the installed models", rc == 0 and f"installed: mock {mid}" in out, out)
+    os.remove(os.path.join(HOME_DIR, "state", "models.tsv"))
+    clean("model errors")
 
 
 def find_task_spooler():

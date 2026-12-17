@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download (resumable), verify and link one catalog model.
+# Download (resumable), verify and link one catalog model, then register it in $LOCAL_DSH_HOME/state/models.tsv.
 # usage: fetch-model.sh <model-id> <model-dir> [full|size]
 #   full (default): every file is SHA-256 checked once; the result is stamped in $LOCAL_DSH_HOME/state
 #   size: files already present are accepted on exact size (downloads are always hashed)
@@ -59,4 +59,13 @@ while IFS=$'\t' read -r link target; do
   [ -e "$l" ] && die "$link exists and is not the expected link to $target"
   ln -s "$target" "$l" && say "linked $link -> $target"
 done < <(catalog "$ID" link)
+# a catalog `template` row: the model's chat template needs a llama.cpp-compatible copy (lib/llamacpp_template.py)
+while IFS=$'\t' read -r src; do
+  out=$LOCAL_DSH_HOME/state/templates/$ID.jinja; mkdir -p "$(dirname "$out")"
+  python3 -I "$LOCAL_DSH_REPO/lib/llamacpp_template.py" "$DIR/$src" "$out" || die "could not generate the llama.cpp chat template from $src"
+  say "generated llama.cpp chat template $out"
+done < <(catalog "$ID" template)
+# register the verified model, so LOCAL_DSH_MODEL=$ID can select it later even when it is not the default
+REG=$LOCAL_DSH_HOME/state/models.tsv
+{ awk -F'\t' -v id="$ID" '$1!=id' "$REG" 2>/dev/null; printf '%s\t%s\n' "$ID" "$DIR"; } > "$REG.tmp" && mv "$REG.tmp" "$REG"
 say "model $ID complete in $DIR"

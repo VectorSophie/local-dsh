@@ -6,7 +6,8 @@
 #   ./install.sh --yes           accept the recommended answers
 #   ./install.sh --check         hardware + dependency report only; changes nothing
 #
-# Options: --model ID  --model-dir DIR  --gpus 0,1  --scheduler direct|gpuq  --port N  --ctx N
+# Options: --model ID (install it and make it the default; models installed before stay selectable with
+#          LOCAL_DSH_MODEL=<id>)  --model-dir DIR  --gpus 0,1  --scheduler direct|gpuq  --port N  --ctx N
 #          --bin-dir DIR (default ~/.local/bin)  --no-tui  --skip-model  --verify-model full|size
 #          --llama-repo URL|PATH (git mirror)  --reconfigure (ignore the saved config.env)
 # Env: LOCAL_DSH_HOME (default ~/.local/share/local-dsh): config, builds, dsh home, sessions, logs.
@@ -71,7 +72,7 @@ if [ "$CHECK" = 1 ]; then
   catalog_ids | while read -r id; do
     IFS=$'\t' read -r st _ _ _ vram ram disk desc < <(catalog "$id" model)
     fit=yes; [ "$TOTAL_VRAM" -ge "$vram" ] && [ "$RAM_GB" -ge "$ram" ] || fit=no
-    printf '  %-14s %-10s fits=%-3s needs %s GB VRAM, %s GiB RAM, %s GB disk\n      %s\n' "$id" "$st" "$fit" "$vram" "$ram" "$disk" "$desc" >&2
+    printf '  %-16s %-10s fits=%-3s needs %s GB VRAM, %s GiB RAM, %s GB disk\n      %s\n' "$id" "$st" "$fit" "$vram" "$ram" "$disk" "$desc" >&2
   done
   [ ${#MISSING[@]} = 0 ] && say "check passed" || { say "missing: ${MISSING[*]}"; exit 1; }
   exit 0
@@ -94,15 +95,24 @@ DEFAULT_MODEL=
 while read -r id; do
   IFS=$'\t' read -r st _ _ _ vram ram disk desc < <(catalog "$id" model)
   fit=no; [ "$SEL_VRAM" -ge "$vram" ] && [ "$RAM_GB" -ge "$ram" ] && fit=yes
-  printf '  %-14s %-10s fits=%-3s %s\n' "$id" "$st" "$fit" "$desc" >&2
+  printf '  %-16s %-10s fits=%-3s %s\n' "$id" "$st" "$fit" "$desc" >&2
   [ -z "$DEFAULT_MODEL" ] && [ "$fit" = yes ] && [ "$st" = verified ] && DEFAULT_MODEL=$id
 done < <(catalog_ids)
+# The model configured so far stays installed and selectable (LOCAL_DSH_MODEL) when --model picks another default.
+PREV_MODEL=${MODEL_ID:-}
+if [ -n "$PREV_MODEL" ] && [ -n "${MODEL_DIR:-}" ] && [ -z "$(model_dir "$PREV_MODEL")" ] && [ -n "$(catalog "$PREV_MODEL" model)" ]; then
+  printf '%s\t%s\n' "$PREV_MODEL" "$MODEL_DIR" >> "$MODELS_TSV"
+fi
 MODEL_ID=${O_MODEL:-${MODEL_ID:-$(ask "Model" "${DEFAULT_MODEL:-coder-iq2xxs}")}}
 IFS=$'\t' read -r M_STATUS _ _ M_FIRST MIN_VRAM_GB M_RAM M_DISK _ < <(catalog "$MODEL_ID" model) || die "unknown model: $MODEL_ID"
 [ "$SEL_VRAM" -ge "$MIN_VRAM_GB" ] || warn "$MODEL_ID needs about $MIN_VRAM_GB GB VRAM; selected GPUs have $SEL_VRAM GB (loading will likely fail)"
 [ "$RAM_GB" -ge "$M_RAM" ] || warn "$MODEL_ID wants >= $M_RAM GiB RAM (Engram file is memory-mapped); this machine has $RAM_GB GiB"
 [ "$M_STATUS" = verified ] || warn "$MODEL_ID is not GPU-tested by this project"
-MODEL_DIR=${O_MODEL_DIR:-${MODEL_DIR:-$(ask "Model directory (needs ~$M_DISK GB)" "$LOCAL_DSH_HOME/models/$MODEL_ID")}}
+# a different model never reuses the previous model's directory: --model-dir, its registered directory, or ask
+if [ -n "$O_MODEL_DIR" ]; then MODEL_DIR=$O_MODEL_DIR
+elif [ "$MODEL_ID" = "$PREV_MODEL" ] && [ -n "${MODEL_DIR:-}" ]; then :
+elif [ -n "$(model_dir "$MODEL_ID")" ]; then MODEL_DIR=$(model_dir "$MODEL_ID")
+else MODEL_DIR=$(ask "Model directory (needs ~$M_DISK GB)" "$LOCAL_DSH_HOME/models/$MODEL_ID"); fi
 if [ -n "$O_SCHED" ]; then SCHEDULER=$O_SCHED
 elif [ -z "${SCHEDULER:-}" ]; then
   if command -v gpuq >/dev/null; then SCHEDULER=$(ask "Schedule the model server through gpuq? (gpuq/direct)" gpuq); else SCHEDULER=direct; fi
@@ -111,7 +121,7 @@ case $SCHEDULER in direct|gpuq) ;; *) die "scheduler must be direct or gpuq" ;; 
 PORT=${O_PORT:-${PORT:-8041}}; CTX=${O_CTX:-${CTX:-65536}}
 [[ $PORT =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || die "--port must be 1024-65535, got: $PORT"
 [[ $CTX =~ ^[0-9]+$ ]] && [ "$CTX" -ge 4096 ] || die "--ctx must be a number >= 4096, got: $CTX"
-MODEL_ALIAS=local-dsh-$MODEL_ID
+MODEL_ALIAS=local-dsh-model   # one alias for every model, so the dsh profiles stay valid when LOCAL_DSH_MODEL switches
 TENSOR_SPLIT=$(printf "1%.0s," $(seq "$GPU_COUNT")); TENSOR_SPLIT=${TENSOR_SPLIT%,}
 CUDA_ARCHS=$(echo "$GPU_LINES" | awk -F', ' -v sel=",$CUDA_DEVICES," 'index(sel, ","$1",") {gsub(/\./, "", $4); print $4}' | sort -u | paste -sd';')
 NODE_PREFIX=$LOCAL_DSH_HOME/node-dsh-$DSH_VERSION
@@ -165,7 +175,7 @@ step "dsh profiles in $DSH_HOME"
 export DSH_HOME DSH_TELEMETRY_DISABLED=1 LOCAL_DSH_KEY=local-placeholder-not-a-secret
 PATH=$NODE_DIR:$PATH
 mkdir -p "$DSH_HOME/profiles"
-render() { sed -e "s|@PORT@|$PORT|g" -e "s|@CTX@|$CTX|g" -e "s|@ALIAS@|$MODEL_ALIAS|g" -e "s|@MODEL_NAME@|$MODEL_ID (local-dsh)|g" "$LOCAL_DSH_REPO/templates/$1"; }
+render() { sed -e "s|@PORT@|$PORT|g" -e "s|@CTX@|$CTX|g" -e "s|@ALIAS@|$MODEL_ALIAS|g" -e "s|@MODEL_NAME@|Local model (local-dsh)|g" "$LOCAL_DSH_REPO/templates/$1"; }
 render home.patch.yml | backup_write "$DSH_HOME/cordis.patch.yml"
 for p in headless web; do "$DSH_BIN" --profile "$p" --dump-config > /dev/null 2>&1 || die "dsh could not initialize the $p profile"; done
 PRESET=$(find "$NODE_PREFIX/node_modules" -path '*dsh-web-app/presets/standard.patch.yml' | head -1)
@@ -231,4 +241,5 @@ cat >&2 <<EOF
   dsh-run "fix the failing test"    one headless task in the current directory
   dsh-status / dsh-stop             inspect / stop the server local-dsh started
   scheduler: $SCHEDULER, GPUs: $CUDA_DEVICES, model: $MODEL_ID, context: $CTX, config: $CONFIG
+  installed models: $(installed_models); another one for a single run: LOCAL_DSH_MODEL=<id> dsh-tui
 EOF

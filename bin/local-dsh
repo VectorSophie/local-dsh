@@ -15,15 +15,18 @@ if [ "$cmd" = local-dsh ]; then cmd=${1:-help}; shift || true; fi
 [ "$cmd" = dst ] && cmd=dsh-tui
 OWNER=$RUN/server.owner   # "direct <pid> <start-time>" or "gpuq <job> <cancel-marker>": only for servers we started
 
-healthy() {  # our model, our context, on our port
+healthy() {  # our alias, our context and the selected model file, on our port
   local models props
   models=$(curl -sf --max-time 3 "http://127.0.0.1:$PORT/v1/models") || return 1
   props=$(curl -sf --max-time 3 "http://127.0.0.1:$PORT/props") || return 1
   python3 -I -c 'import json,sys; m=json.loads(sys.argv[1]); p=json.loads(sys.argv[2])
 ok = any(x.get("id")==sys.argv[3] for x in m.get("data",[])) and p.get("default_generation_settings",{}).get("n_ctx")==int(sys.argv[4])
-sys.exit(0 if ok else 1)' "$models" "$props" "$MODEL_ALIAS" "$CTX"
+sys.exit(0 if ok and p.get("model_path")==sys.argv[5] else 1)' "$models" "$props" "$MODEL_ALIAS" "$CTX" "$MODEL_PATH"
 }
 port_busy() { curl -s --max-time 2 -o /dev/null "http://127.0.0.1:$PORT/health"; }
+served_model() {  # model file of whatever answers on our port (empty if unknown)
+  curl -sf --max-time 3 "http://127.0.0.1:$PORT/props" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("model_path",""))' 2>/dev/null
+}
 is_server_pid() { [ -n "${1:-}" ] && grep -qaF -- "$LLAMA_SERVER" "/proc/$1/cmdline" 2>/dev/null; }
 # Process start time (clock ticks since boot). It is fixed at fork and survives exec, so "pid + start time" names
 # exactly the process we started, from the first instant (before it execs) and even after its pid is reused.
@@ -61,6 +64,7 @@ vram_check() {  # direct backend: refuse early instead of an OOM deep into loadi
 
 start_server() {
   mkdir -p "$RUN" "$LOGS"
+  [ -z "$CHAT_TEMPLATE" ] || [ -f "$CHAT_TEMPLATE" ] || die "chat template not found: $CHAT_TEMPLATE (regenerate it with: LOCAL_DSH_HOME=$LOCAL_DSH_HOME $LOCAL_DSH_REPO/lib/fetch-model.sh $MODEL_ID $MODEL_DIR size)"
   if [ "$SCHEDULER" = gpuq ]; then
     command -v gpuq >/dev/null || die "SCHEDULER=gpuq but no gpuq command on PATH"
     # ts may refuse to remove a job in "allocating" and killing its runner crashes the ts server, so the job checks a
@@ -164,7 +168,7 @@ ensure_server() {
     if [ -f "$OWNER" ]; then say "using the running local-dsh server on :$PORT"
     else say "attaching to a server on :$PORT that local-dsh did not start (it is left running on exit)"; fi
   else
-    port_busy && die "port $PORT answers but is not $MODEL_ALIAS with context $CTX; see dsh-status"
+    port_busy && die "port $PORT answers but is not $MODEL_ALIAS with context $CTX and model $MODEL_ID (it serves: $(basename "$(served_model)" 2>/dev/null)); to switch models, run dsh-stop first. See dsh-status"
     if [ -f "$OWNER" ] && owner_alive; then say "a local-dsh server is already starting; waiting for it"
     else rm -f "$OWNER"; start_server; fi
     wait_ready
@@ -175,7 +179,10 @@ ensure_server() {
 
 status() {
   echo "install:  $LOCAL_DSH_HOME   model: $MODEL_ID   scheduler: $SCHEDULER   port: $PORT   context: $CTX"
-  if healthy; then echo "server:   healthy ($MODEL_ALIAS)"; elif port_busy; then echo "server:   port $PORT answers but is not $MODEL_ALIAS/$CTX"; else echo "server:   not running"; fi
+  echo "models:   installed: $(installed_models)   (default $MODEL_DEFAULT; choose per run with LOCAL_DSH_MODEL=<id>)"
+  if healthy; then echo "server:   healthy ($MODEL_ALIAS, $MODEL_ID)"
+  elif port_busy; then echo "server:   port $PORT answers but is not $MODEL_ALIAS/$CTX/$MODEL_ID (serves: $(served_model))"
+  else echo "server:   not running"; fi
   if [ -f "$OWNER" ]; then echo "owner:    started by local-dsh ($(cat "$OWNER")); alive: $(owner_alive && echo yes || echo no)"; fi
   echo "clients:  $(live_clients) local-dsh launcher(s)"
   [ -f "$RUN/server.pid" ] && ps -o pid=,rss=,etime= -p "$(cat "$RUN/server.pid")" 2>/dev/null | awk '{printf "process:  pid %s, RSS %.1f GiB, up %s\n", $1, $2/1048576, $3}'
