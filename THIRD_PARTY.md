@@ -12,7 +12,8 @@ GPL-3.0-compatible permissive licenses. Their license texts ship with the downlo
 | [DeepSeek Harness `@deepseek-ai/dsh`](https://www.npmjs.com/package/@deepseek-ai/dsh) | 0.2.2-rc.1 | MIT | `npm ci` (lock/dsh) into an isolated prefix | yes |
 | [pnpm](https://pnpm.io) | 12.18.0 | MIT | `npm ci` (lock/dsh) into the same prefix | only for the TUI plugin |
 | [dsh-TUI `@deepseek-harness-tui/dsh-tui`](https://github.com/ccch1mneyyy/dsh-TUI) | 0.19.0 | MIT | `pnpm install --frozen-lockfile` (lock/dsh-tui) into the `dsh-tui` dsh profile | optional (`--no-tui`) |
-| [ISTA-DASLab DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-GGUF](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-GGUF) | revision `54229d38` | MIT (model card) | resumable download, SHA-256 checked | default model |
+| [AtomicChat DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF](https://huggingface.co/AtomicChat/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF) | revision `b2a70d8f` | MIT (model card) | resumable download, SHA-256 checked | optional (recommended with >= 145 GB VRAM) |
+| [ISTA-DASLab DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-GGUF](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-GGUF) | revision `54229d38` | MIT (model card) | resumable download, SHA-256 checked | optional (default below 145 GB VRAM) |
 | [ISTA-DASLab DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF) | revision `65d53bc8` | MIT (model card) | same | optional, untested |
 
 Notes
@@ -21,5 +22,9 @@ Notes
 - `lib/preset_without_tool_web.py` reads dsh's installed `standard` agent preset at install time and writes a
   copy without one row into the user's dsh profile. No dsh file is stored in this repository.
 - The test fixture `tests/fixtures/standard.patch.yml` is a synthetic file written for this project.
-- The model weights are not distributed here. Their use is governed by the upstream model cards (MIT, base
-  model `deepseek-ai/DeepSeek-V4.1-Flash-1017`).
+- `lib/llamacpp_template.py` reads the 1214 model's `chat_template.jinja` (downloaded, SHA-256 pinned) at install time
+  and writes a llama.cpp-compatible copy into the user's install directory. It contains only the few upstream
+  lines it rewrites. `tests/fixtures/chat_template.synthetic.jinja` is a synthetic file written for this project
+  around those lines.
+- The model weights are not distributed here. Their use is governed by the upstream model cards (MIT; base
+  models `deepseek-ai/DeepSeek-V4.1-Flash-1017` and `deepseek-ai/DeepSeek-V4.1-Flash-1214`).

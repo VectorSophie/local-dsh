@@ -16,9 +16,9 @@ exit. The agent works in the directory you launched it from.
 
 | | Minimum | Tested (see [Verification status](#verification-status)) |
 |---|---|---|
-| GPUs | NVIDIA CUDA GPUs, >= 80 GB VRAM in total for the default model. Only Blackwell (sm_120) with 2 GPUs has been tested; the installer builds for the detected compute capability, but other architectures and single-GPU setups are untested. | 2x RTX PRO 6000 Blackwell Max-Q, 96 GB each |
+| GPUs | NVIDIA CUDA GPUs, >= 80 GB VRAM in total for `coder-iq2xxs`, >= 145 GB for `v41-1214-iq2xxs`. Only Blackwell (sm_120) with 2 GPUs has been tested; the installer builds for the detected compute capability, but other architectures and single-GPU setups are untested. | 2x RTX PRO 6000 Blackwell Max-Q, 96 GB each |
 | RAM | 128 GiB (the 111 GB Engram table is memory-mapped) | 251 GiB |
-| Disk | 190 GB for the default model | NVMe |
+| Disk | 190 GB for `coder-iq2xxs`, 255 GB for `v41-1214-iq2xxs` | NVMe |
 | OS | Linux x86-64 | Ubuntu 24.04.5 LTS |
 | NVIDIA driver / CUDA toolkit | toolkit >= 12.8 for Blackwell (sm_120); `nvcc` | driver 610.57.04, CUDA 12.8 |
 | Build tools | git, cmake >= 3.21, g++, curl, python3, flock/setsid (util-linux) | cmake 3.28.3, gcc 13.3, Python 3.12.3 |
@@ -36,8 +36,9 @@ cd local-dsh
 
 The installer asks four questions:
 - which GPUs to use (default: all);
-- which model to install (default: the verified one that fits);
-- where to keep the model (needs about 190 GB);
+- which model to install (default: the first verified one in the catalog that fits, so `v41-1214-iq2xxs` with
+  >= 145 GB VRAM, else `coder-iq2xxs`);
+- where to keep the model (190 or 255 GB);
 - whether to start the server through `gpuq`, asked only if a `gpuq` command exists.
 
 It then:
@@ -54,7 +55,9 @@ It then:
    of this install's wrappers is left untouched and reported.
 
 Re-running `install.sh` is safe: finished steps are skipped and interrupted ones resume. Useful options:
-- `--model ID`
+- `--model ID`: install that model and make it the default. Models installed before stay installed and can be
+  chosen per run (see [Choosing a model](#choosing-a-model)). A different model never reuses the previous model's
+  directory: pass `--model-dir`, or the installer uses the directory it registered for that model, or asks.
 - `--model-dir DIR`
 - `--gpus 0,1`
 - `--scheduler direct|gpuq`
@@ -68,6 +71,7 @@ Re-running `install.sh` is safe: finished steps are skipped and interrupted ones
 
 Everything machine-specific goes to `$LOCAL_DSH_HOME`, by default `~/.local/share/local-dsh`:
 - `config.env`
+- `state/models.tsv` (installed models) and `state/templates/` (generated chat templates)
 - the builds and the isolated dsh install
 - `dsh-home/`, which holds the dsh profiles and your sessions
 - logs
@@ -116,8 +120,35 @@ any links. `HF_ENDPOINT` selects a mirror.
 
 | id | status | needs |
 |---|---|---|
-| `coder-iq2xxs` (default) | **verified** on GPU by this project | 72 GB VRAM + 111 GB Engram, memory-mapped from disk |
+| `v41-1214-iq2xxs` | **verified** on GPU by this project | 136 GB VRAM + 111 GB Engram (shard 3), memory-mapped from disk |
+| `coder-iq2xxs` | **verified** on GPU by this project | 72 GB VRAM + 111 GB Engram, memory-mapped from disk |
 | `full-iq2xxs` | listed, **not tested** | 138 GB VRAM + the same Engram file |
+
+`v41-1214-iq2xxs` is DeepSeek V4.1 Flash 1214 with its full expert pool; `coder-iq2xxs` is the expert-pruned 1017
+Coder build. On the tested machine 1214 passed 7/7 tasks of an agentic coding evaluation (1017: 6/7) at 76-78
+tok/s generation; prompt processing was slower (510-705 against about 800 tok/s). That evaluation ran on the setup this
+project was derived from, with the same llama.cpp build and template, not through local-dsh's scripts.
+
+**Chat templates.** The template inside the 1214 files uses two Jinja constructs the pinned llama.cpp rejects
+(`dict(**{...})` and a chained comparison), and the server would not start. A `template` catalog row marks such a
+model: after verifying its files, `lib/fetch-model.sh` writes a compatible copy with `lib/llamacpp_template.py` to
+`$LOCAL_DSH_HOME/state/templates/<id>.jinja`, and the server loads it with `--chat-template-file`. The copy renders
+the same text as the original; the script only rewrites the exact upstream lines it names and refuses any other
+template. The model directory is never modified.
+
+### Choosing a model
+
+The model in `config.env` (`MODEL_ID`) is the default. Every model the installer verified is registered in
+`$LOCAL_DSH_HOME/state/models.tsv`, and `LOCAL_DSH_MODEL` picks one of them for a single command:
+
+```bash
+LOCAL_DSH_MODEL=coder-iq2xxs dsh-tui     # this session only; plain dsh-tui uses the default again
+./install.sh --model coder-iq2xxs        # make it the default (uses its registered directory)
+```
+
+All models are served under the one alias `local-dsh-model`, so the dsh profiles don't change. The launcher reuses a
+running server only if it serves the selected model file; to switch while one is running, `dsh-stop` it first.
+`dsh-status` lists the installed models.
 
 The default context is 65536 tokens. The reason comes from an evaluation on the setup this project was derived from,
 which used the same model, llama.cpp build and dsh version, but not local-dsh's scripts. There, one long
@@ -160,20 +191,26 @@ bash tests/gpu-skill-smoke.sh  # after installing: real skill discovery, load, a
 ```
 
 - **Static checks:** shellcheck and `bash -n`.
-- **Model catalog:** each model's files, first shard and links are consistent.
+- **Model catalog:** each model's files, first shard, links and template rows are consistent.
+- **Chat template generator:** on a synthetic fixture, both constructs are rewritten, the output renders the same
+  text (jinja2, when installed), and an unknown template is refused without output.
 - **Preset generator:** run on a synthetic fixture; only the web-search row is removed.
 - **Installer hardware detection:** run against a fake `nvidia-smi` (2x96 GB and 1x24 GB).
-- **49 launcher lifecycle checks** (39 without task-spooler, as on CI): run with a mock `llama-server` and a mock `dsh`. They cover:
+- **fetch-model offline:** existing and symlinked files verified, links created, a changed file caught, the template
+  generated into the install and the model registered.
+- **64 launcher lifecycle checks** (52 without task-spooler, as on CI): run with a mock `llama-server` and a mock `dsh`. They cover:
   - cold start, keeping the working directory as the workspace even inside a git repository;
   - passing arguments and exit codes through;
-  - attaching to a server local-dsh did not start, and refusing a server with the wrong context;
+  - attaching to a server local-dsh did not start, and refusing a server with the wrong context or model file;
+  - `LOCAL_DSH_MODEL`: the selected model and its generated template are served, a running server of another model is
+    not reused, unknown or uninstalled models and a missing template are refused before anything starts;
   - Ctrl-C while loading, load failure and timeout, terminal hangup;
   - shared use by two clients, two launchers starting at once, and `dsh-stop`;
   - the VRAM guard and a missing TUI plugin;
   - the gpuq backend, on a private task-spooler socket and only when `ts` is installed: start, release, and
     cancelling while waiting for GPUs, and the queue server restarting while a launch waits.
 - **Uninstall ownership:** with a fake install, it removes only that install's wrappers and builds, never a model
-  directory outside the install, and it refuses `LOCAL_DSH_HOME=$HOME`.
+  directory outside the install (for every installed model), and it refuses `LOCAL_DSH_HOME=$HOME`.
 
 ## Verification status
 
@@ -190,6 +227,7 @@ bash tests/gpu-skill-smoke.sh  # after installing: real skill discovery, load, a
 | `dsh-run` headless task | mock dsh | **pass** (`tests/gpu-smoke.sh`): the agent fixed a bug and ran the code; the server was stopped afterwards |
 | `dsh-web` | mock dsh | **pass**: a real bash tool call through the browser UI, run in the release gate below. Ctrl-C stopped the server and released the gpuq job. |
 | Single-GPU and non-Blackwell setups | n/a | **not tested** |
+| `v41-1214-iq2xxs` model and `LOCAL_DSH_MODEL` | template generator, model selection | **pass** (2026-12-17, gpuq scheduler, 64K context): re-running the installer with `--model v41-1214-iq2xxs --model-dir <existing files>` SHA-256-verified 249 GB in about 4 minutes, generated the chat template, kept `coder-iq2xxs` registered and made 1214 the default. `tests/gpu-smoke.sh` passed with the default (server log: 1214 shard 1) and with `LOCAL_DSH_MODEL=coder-iq2xxs` (1017 shard 1); no template errors. `dsh-tui` on 1214 ran a bash tool call that wrote the expected file, double Ctrl+C exited 0, and the server stopped. |
 | `full-iq2xxs` model | n/a | **not tested** |
 
 GPU validation: 2026-11-12 on the machine in [Requirements](#requirements), 64K context, model `coder-iq2xxs`.
@@ -283,7 +321,10 @@ in `~/.dsh-tui` is left in place.
 - **Web UI workspace.** `dsh-web` doesn't take the current directory as its workspace; choose one in the browser.
   `dsh-tui` and `dsh-run` do use the current directory.
 - **One model server per install.** `dsh-tui`, `dsh-web` and `dsh-run` from the same install share it. Two installs
-  need different ports.
+  need different ports. With several installed models, only one runs at a time; `dsh-stop` before switching.
+- **Upgrading from 0.1.0 renames the model alias.** Re-running the installer changes the profiles' model id from
+  `local-dsh-<model>` to `local-dsh-model`. A model chosen earlier with the TUI's `/model` command (remembered in
+  `~/.dsh-tui`) may need choosing again.
 
 ## What is not in Git
 
